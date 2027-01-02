@@ -1,0 +1,257 @@
+---
+title: Lambdas, Functional Interfaces, and Method References
+description: Passing behavior as values in Java using functional interfaces, lambda expressions, and method references
+codeRegionSources:
+    sensor: stage0/snippets/src/interfaces-lists/DistanceSensor.java
+    distanceLogger: stage0/snippets/src/functions/DistanceLogger.java
+    fixedSensor: stage0/snippets/src/functions/FixedDistanceSensor.java
+    usage: stage0/snippets/src/functions/LambdasUsage.java
+---
+
+In the [previous lesson](/learning-course/stage0/interfaces-lists/), we wrote the `DistanceSensor` interface,
+and built separate classes like `UltrasonicSensor` and `LidarSensor` to implement it.
+That works well when each class represents a real piece of hardware with its own code.
+Sometimes, though, we just want to pass a short piece of behavior to a method without creating a whole new class to hold it.
+
+In this lesson, we're going to learn about **functional interfaces**, **lambda expressions**, and **method references**.
+All three show up throughout WPILib robot code once you reach Stage 1, so seeing how they fit together now will make robot code much easier to read later.
+
+## Why Pass Behavior?
+
+Recall `isTooClose(DistanceSensor sensor)` from the previous lesson, which returns `true` when a sensor reads less than `1.0` meter.
+Suppose you want to test `isTooClose` with a fixed reading of `0.5` meters without plugging in any hardware.
+With only the tools we've seen so far, you'd need to define a whole new class that implements `DistanceSensor`:
+
+```java {fixedSensor}#fixedDistanceSensorClass
+
+```
+
+And then create an instance of it to pass to `isTooClose`:
+
+```java {usage}#fixedSensorCall
+
+```
+
+That's twelve lines of code, and an extra class, just to return the number `0.5`.
+If you also wanted to test `1.5` meters, or read a different value each time, you'd keep writing classes whose only job is to wrap one short method.
+Java gives us a much shorter way to write an object like this when its interface only has one method.
+
+## Functional Interfaces
+
+Look back at `DistanceSensor` from the previous lesson:
+
+```java {sensor}#distanceSensorInterface
+
+```
+
+Notice that `DistanceSensor` has only one method, `getDistanceMeters()`.
+An interface with exactly one abstract method is called a **functional interface**.
+`DistanceSensor` is already a functional interface, even though we didn't do anything special when we wrote it.
+
+When you write a new interface that's meant to be used as a functional interface, it's good practice to add the `@FunctionalInterface` annotation on the line before it.
+Here's a `DistanceLogger` interface for doing something with a distance reading, like printing it out:
+
+```java {distanceLogger}#distanceLoggerInterface
+
+```
+
+`@FunctionalInterface` is optional, much like `@Override` from the previous lesson.
+It tells the compiler to produce an error if someone adds a second abstract method to `DistanceLogger` later, which keeps it usable as a functional interface.
+
+## Lambda Expressions
+
+A **lambda expression** (often just called a **lambda**) lets us implement a functional interface inline without naming a class or method.
+Here's the same `isTooClose` call from earlier, written with a lambda instead of `FixedDistanceSensor`:
+
+```java {usage}#lambdaBasicCall
+
+```
+
+The expression `() -> 0.5` creates an object that implements `DistanceSensor`, whose `getDistanceMeters()` method returns `0.5`.
+You can read the arrow `->` as "goes to" or "returns."
+A lambda has three parts:
+
+- A parameter list in parentheses, which is empty (`()`) here because `getDistanceMeters()` takes no parameters.
+- The arrow token, `->`.
+- A body, which here is the expression `0.5`.
+
+We didn't have to write `DistanceSensor` anywhere inside the lambda itself.
+Java figures out the type from context: because `isTooClose` expects a `DistanceSensor`,
+the compiler checks that `() -> 0.5` matches `double getDistanceMeters()` (no parameters, returns a `double`).
+For the same reason, we can also store a lambda in a variable whose type is a functional interface:
+
+```java {usage}#lambdaVariable
+
+```
+
+<Aside type="note" title="Types of Lambdas">
+    Lambdas and method references (which you'll learn about later in this lesson) don't actually have types,
+    which is why you assign them to variables of functional interface types (such as `DistanceSensor`).
+    Additionally, you might also see an arrow used to represent the function's types, like `() -> double` to represent `DistanceSensor`.
+</Aside>
+
+### Parameters and Block Bodies
+
+When the functional interface's method takes a parameter, we put a parameter name before the arrow.
+With a single parameter, Java lets us skip both the parentheses and the parameter type:
+
+```java {usage}#lambdaParameter
+
+```
+
+Here, `DistanceLogger.log` takes one `double` and returns `void`, so Java infers that `distance` is a `double`.
+We can write the type explicitly if it makes the code clearer, though that requires parentheses around the parameter list:
+
+```java {usage}#lambdaExplicitType
+
+```
+
+Notice that both versions do the exact same thing; `distance` is just a name we chose, the same way we choose parameter names for regular methods.
+
+So far, each lambda body has been a single line.
+If a lambda needs more than one line, wrap the body in curly braces (`{}`) just like a regular method.
+When the functional interface returns a value, like `DistanceSensor`, the block body needs an explicit `return` statement.
+Here's a `DistanceSensor` lambda that clamps any negative reading from another sensor to `0.0`:
+
+```java {usage}#lambdaBlock
+
+```
+
+A `void` functional interface like `DistanceLogger` can also use curly braces if it needs multiple statements;
+it just doesn't return a value (though, like any `void` method, it can use `return;` on its own to stop early).
+
+### When a Lambda Runs
+
+One important thing to keep in mind is that writing a lambda does not run its body right away.
+Instead, it packages up that code so it can run later, every time the interface's method is called.
+
+Look at this example using `RobotTracker` from an [earlier lesson](/learning-course/stage0/classes-methods/),
+and try to predict what the two `println` lines print:
+
+```java {usage}#deferredExecution
+
+```
+
+<Aside type="answer" title="Output">
+    It prints `0.0`, then `3.0`.
+    `xSnapshot` called `tracker.getPosition().getX()` before `tracker.move(...)` ran, so it stored the number `0.0` and never changed.
+    `xSupplier` stored the lambda `() -> tracker.getPosition().getX()` instead, so calling `xSupplier.getAsDouble()` after `tracker.move(...)` ran that code again and returned `3.0`.
+</Aside>
+
+This difference matters a lot in robot code.
+In Stage 1B, you'll pass lambdas to commands and triggers so your robot re-reads joystick axes and sensors every loop,
+instead of freezing whatever value they happened to have when the robot turned on.
+
+### Effectively Final Variables
+
+A lambda can read local variables from the method around it, as long as those variables aren't reassigned after they're initialized.
+Java calls these variables **effectively final**:
+
+```java {usage}#effectiveFinal
+
+```
+
+Here, `threshold` isn't marked `final` like the fields in `Point` were,
+but because we never change its value after setting it to `1.0`, the lambda is allowed to use it.
+If we added `threshold = 2.0;` later in `main()`, the compiler would error.
+That rule keeps a lambda's behavior predictable when it runs later, after the surrounding method has moved on.
+
+## Built-In Functional Interfaces
+
+In practice, you rarely need to define your own functional interface.
+The JDK already includes standard ones in the `java.util.function` package,
+plus `Runnable` in `java.lang` (which, like `String`, needs no `import` statement):
+
+```java {usage}#importFunctions
+
+```
+
+In fact, the two custom interfaces we used earlier already match standard JDK interfaces:
+`DistanceSensor` (`() -> double`) has the same shape as `DoubleSupplier`,
+and `DistanceLogger` (`double -> void`) has the same shape as `DoubleConsumer`.
+
+Here are the built-in functional interfaces you'll see most often in WPILib:
+
+| Interface         | Function type      | Parameters | Returns   | Method to call |
+| ----------------- | ------------------ | ---------- | --------- | -------------- |
+| `Runnable`        | `() -> void`       | none       | `void`    | `run`          |
+| `DoubleSupplier`  | `() -> double`     | none       | `double`  | `getAsDouble`  |
+| `BooleanSupplier` | `() -> boolean`    | none       | `boolean` | `getAsBoolean` |
+| `Supplier<T>`     | `() -> T`          | none       | `T`       | `get`          |
+| `DoubleConsumer`  | `(double) -> void` | `double`   | `void`    | `accept`       |
+| `Consumer<T>`     | `(T) -> void`      | `T`        | `void`    | `accept`       |
+| `Function<T, U>`  | `(T) -> U`         | `T`        | `U`       | `apply`        |
+
+<Aside type="note" title="What Is <T>?">
+    `Supplier<T>`, `Consumer<T>`, and `Function<T, U>`, are generic interfaces, so `T` (and `U`) are placeholders for whatever type you want them to work with, like `Point` or `String`.
+    For a refresher on generics, see [A Generic Method](/learning-course/stage0/interfaces-lists/#a-generic-method) in the previous lesson.
+</Aside>
+
+And here's an example using them together:
+
+```java {usage}#builtInInterfaces
+
+```
+
+Notice that `DoubleSupplier`, `BooleanSupplier`, and `DoubleConsumer` exist as separate types from `Supplier<Double>`, `Supplier<Boolean>`, and `Consumer<Double>`.
+Remember from [Classes and Objects](/learning-course/stage0/classes-objects/) that `double` and `boolean` are primitive types, not objects.
+These specialized interfaces let Java pass primitive values directly, instead of wrapping them inside objects on every call.
+On a robot whose code runs every 20 milliseconds (50 times per second), avoiding that extra object creation is good practice.
+
+## Method References
+
+Sometimes a lambda does nothing except call one existing method with the exact arguments it received.
+When that happens, Java lets us write a shorter **method reference** using `::`.
+
+The most common kind refers to an instance method on a specific object (`object::methodName`):
+
+```java {usage}#methodRefInstance
+
+```
+
+Here, `ultrasonic::getDistanceMeters` means the same thing as `() -> ultrasonic.getDistanceMeters()`.
+Notice that there are **no parentheses** after `getDistanceMeters`.
+We're passing the method itself so it can be called later, not calling it right now.
+
+We can also write a method reference for a static method on a class (`ClassName::staticMethod`),
+like `Math.abs()` from the `Math` class we saw in [Methods and Mutable State](/learning-course/stage0/classes-methods/):
+
+```java {usage}#methodRefStatic
+
+```
+
+And we can refer to an instance method on a class (`ClassName::instanceMethod`) when the object to call it on is passed in as the lambda's parameter:
+
+```java {usage}#methodRefUnbound
+
+```
+
+Here, `Function<Point, Double>` is a built-in interface for a function that takes a `Point` and returns a `Double`.
+`Point::getX` means "for whatever `Point` you give me, call its `getX()` method."
+
+Method references also work nicely with `List.forEach`, which takes a `Consumer` and runs it on every element in a `List`:
+
+```java {usage}#methodRefList
+
+```
+
+`System.out::println` hands the `println` method on `System.out` straight to `forEach`,
+doing the same job as the for-each loops we wrote in earlier lessons and printing `"Drivetrain"`, `"Intake"`, and `"Shooter"` on separate lines.
+
+### Lambda or Method Reference?
+
+Because a method reference and its matching lambda compile to the same kind of functional interface object, choosing between them comes down to readability:
+
+- A method reference is usually cleaner when the lambda forwards straight to one existing method with no extra logic, like `ultrasonic::getDistanceMeters` or `System.out::println`.
+- A lambda is necessary when you need to negate a boolean, do math, pass extra arguments, or write more than one line:
+
+```java {usage}#lambdaNotMethodRef
+
+```
+
+Java doesn't let you write `!tooClose::getAsBoolean` as a method reference, so `() -> !tooClose.getAsBoolean()` is the right choice here.
+
+## Moving On
+
+You now know the Java behind a lot of modern WPILib robot code.
+When you start Stage 1, you'll see `Runnable`, `DoubleSupplier`, `BooleanSupplier`, lambdas, and method references used together to bind controller buttons, drive motors, and schedule commands.

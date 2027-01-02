@@ -134,6 +134,10 @@ const learningCourse: SidebarTopic = {
                     slug: 'learning-course/stage0/interfaces-lists',
                 },
                 {
+                    label: 'Lambdas and Method References',
+                    slug: 'learning-course/stage0/functions',
+                },
+                {
                     label: 'Additional Resources',
                     translations: { 'zh-CN': '补充资源' },
                     slug: 'learning-course/stage0/additional-resources',
